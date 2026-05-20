@@ -10,3 +10,14 @@ def test_start_traffic_request_target_bps_rounding():
     result_bps = request.target_bps()
     
     assert result_bps == 0
+
+def test_start_traffic_request_validation_bypass():
+    request = StartTrafficRequest.model_construct(
+        protocol="udp", 
+        Mbps=1.0, 
+        kbps=1000.0
+    )
+    
+    result_bps = request.target_bps()
+    
+    assert result_bps == 1_000_000
