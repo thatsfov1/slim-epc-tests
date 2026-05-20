@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from fastapi.testclient import TestClient
 from main import app
 from epc.api import get_repo
+from epc.traffic import get_traffic_manager
 from epc.db import EPCRepository
 from epc.models import StartTrafficRequest
 
@@ -111,5 +112,36 @@ def test_api_double_start_traffic_desync_bug():
         
     finally:
         app.dependency_overrides.clear()
+        if os.path.exists(temp_db_path):
+            os.remove(temp_db_path)
+
+
+
+def test_api_default_bearer_silent_kill_bug():
+    fd, temp_db_path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    test_repo = EPCRepository(db_path=temp_db_path)
+    app.dependency_overrides[get_repo] = lambda: test_repo
+    client = TestClient(app)
+    
+    tm = get_traffic_manager(test_repo)
+
+    try:
+        client.post("/ues", json={"ue_id": 1})
+
+        client.post("/ues/1/bearers/9/traffic", json={"protocol": "tcp", "Mbps": 1.0})
+        
+        assert tm.is_running(1, 9) is True
+        
+
+        resp = client.delete("/ues/1/bearers/9")
+        assert resp.status_code == 400
+        assert "Cannot remove default bearer" in resp.json()["detail"]
+
+        assert tm.is_running(1, 9) is False 
+        
+    finally:
+        app.dependency_overrides.clear()
+        tm.stop_all()
         if os.path.exists(temp_db_path):
             os.remove(temp_db_path)
