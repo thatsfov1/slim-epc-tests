@@ -1,10 +1,14 @@
 import sqlite3
 import tempfile
 import os
+import time
 import pytest
 from pydantic import ValidationError
-from epc.models import StartTrafficRequest
+from fastapi.testclient import TestClient
+from main import app
+from epc.api import get_repo
 from epc.db import EPCRepository
+from epc.models import StartTrafficRequest
 
 # test models
 
@@ -77,3 +81,35 @@ def test_repo_zombie_default_bearer_handling():
 
 # test endpoint logic 
 
+# baza danych jest mutowana nawet przy nieudanej próbie zmiany trafficu
+
+def test_api_double_start_traffic_desync_bug():
+    fd, temp_db_path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    test_repo = EPCRepository(db_path=temp_db_path)
+    app.dependency_overrides[get_repo] = lambda: test_repo
+    client = TestClient(app)
+
+    try:
+        client.post("/ues", json={"ue_id": 1})
+        client.post("/ues/1/bearers", json={"bearer_id": 2})
+        
+        client.post("/ues/1/bearers/2/traffic", json={"protocol": "tcp", "Mbps": 10.0})
+        time.sleep(1.1)
+        
+        resp_fail = client.post("/ues/1/bearers/2/traffic", json={"protocol": "tcp", "Mbps": 50.0})
+        assert resp_fail.status_code == 400
+        
+        ue_data = client.get("/ues/1").json()
+        assert ue_data["bearers"]["2"]["target_bps"] == 50_000_000
+        
+        time.sleep(1.1)
+        stats = client.get("/ues/1/bearers/2/traffic").json()
+
+        assert stats["target_bps"] == 50_000_000
+        assert stats["tx_bps"] < 15_000_000
+        
+    finally:
+        app.dependency_overrides.clear()
+        if os.path.exists(temp_db_path):
+            os.remove(temp_db_path)
