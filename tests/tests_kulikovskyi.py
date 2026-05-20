@@ -138,8 +138,63 @@ def test_api_default_bearer_silent_kill_bug():
         assert resp.status_code == 400
         assert "Cannot remove default bearer" in resp.json()["detail"]
 
-        assert tm.is_running(1, 9) is False 
+        assert tm.is_running(1, 9) is False
         
+    finally:
+        app.dependency_overrides.clear()
+        tm.stop_all()
+        if os.path.exists(temp_db_path):
+            os.remove(temp_db_path)
+
+
+# test integration
+
+def test_e2e_phoenix_reset_clean_slate():
+    fd, temp_db_path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    test_repo = EPCRepository(db_path=temp_db_path)
+    app.dependency_overrides[get_repo] = lambda: test_repo
+    client = TestClient(app)
+    tm = get_traffic_manager(test_repo)
+
+    try:
+        client.post("/ues", json={"ue_id": 1})
+        client.post("/ues/1/bearers/9/traffic", json={"protocol": "tcp", "Mbps": 1.0})
+        time.sleep(1.1)
+
+        client.post("/reset")
+
+        stats = client.get("/ues/stats").json()
+        assert stats["ue_count"] == 0
+        assert stats["total_tx_bps"] == 0
+        assert tm.is_running(1, 9) is False
+
+    finally:
+        app.dependency_overrides.clear()
+        tm.stop_all()
+        if os.path.exists(temp_db_path):
+            os.remove(temp_db_path)
+
+def test_e2e_multi_ue_crosstalk_isolation():
+    fd, temp_db_path = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    test_repo = EPCRepository(db_path=temp_db_path)
+    app.dependency_overrides[get_repo] = lambda: test_repo
+    client = TestClient(app)
+    tm = get_traffic_manager(test_repo)
+
+    try:
+        client.post("/ues", json={"ue_id": 1})
+        client.post("/ues/1/bearers/9/traffic", json={"protocol": "tcp", "Mbps": 50.0})
+
+        client.post("/ues", json={"ue_id": 2})
+        time.sleep(1.1)
+
+        stats_ue2 = client.get("/ues/stats", params={"ue_id": 2}).json()
+
+        assert stats_ue2["ue_count"] == 1
+        assert stats_ue2["total_tx_bps"] == 0
+
     finally:
         app.dependency_overrides.clear()
         tm.stop_all()
