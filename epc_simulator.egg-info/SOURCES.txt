@@ -10,3 +10,7 @@ epc_simulator.egg-info/dependency_links.txt
 epc_simulator.egg-info/requires.txt
 epc_simulator.egg-info/top_level.txt
 tests/test_epc.py
+tests/test_szymon.py
+tests/tests_kulikovskyi.py
+tests/tests_lj.py
+tests/test_kondratowicz.py
