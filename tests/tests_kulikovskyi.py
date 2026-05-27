@@ -102,12 +102,12 @@ def test_api_double_start_traffic_desync_bug():
         assert resp_fail.status_code == 400
         
         ue_data = client.get("/ues/1").json()
-        assert ue_data["bearers"]["2"]["target_bps"] == 50_000_000
+        assert ue_data["bearers"]["2"]["target_bps"] == 10_000_000
         
         time.sleep(1.1)
         stats = client.get("/ues/1/bearers/2/traffic").json()
 
-        assert stats["target_bps"] == 50_000_000
+        assert stats["target_bps"] == 10_000_000
         assert stats["tx_bps"] < 15_000_000
         
     finally:
@@ -138,7 +138,7 @@ def test_api_default_bearer_silent_kill_bug():
         assert resp.status_code == 400
         assert "Cannot remove default bearer" in resp.json()["detail"]
 
-        assert tm.is_running(1, 9) is False
+        assert tm.is_running(1, 9) is True
         
     finally:
         app.dependency_overrides.clear()

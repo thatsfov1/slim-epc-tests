@@ -135,13 +135,16 @@ def delete_bearer(
         raise HTTPException(status_code=400, detail=str(e))
     if bearer_id not in state.bearers:
         raise HTTPException(status_code=400, detail="Bearer not found")
-    tm = get_traffic_manager(repo)
-    if tm.is_running(ue_id, bearer_id):
-        tm.stop(ue_id, bearer_id)
+    
     try:
         repo.delete_bearer(ue_id, bearer_id)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+    tm = get_traffic_manager(repo)
+    if tm.is_running(ue_id, bearer_id):
+        tm.stop(ue_id, bearer_id)
+
     return BearerDeleteResponse(status="bearer_deleted", ue_id=ue_id, bearer_id=bearer_id)
 
 
@@ -162,6 +165,11 @@ def start_traffic(
     bearer = state.bearers.get(bearer_id)
     if not bearer:
         raise HTTPException(status_code=400, detail="Bearer not found")
+
+    tm = get_traffic_manager(repo)
+    if tm.is_running(ue_id, bearer_id):
+        raise HTTPException(status_code=400, detail="Traffic already running")
+
     bearer.protocol = body.protocol.lower()
     bearer.target_bps = target_bps
     bearer.active = True
@@ -178,10 +186,12 @@ def start_traffic(
             target_bps=target_bps,
         )
         repo.update_stats(ue_id, initial_stats)
-    tm = get_traffic_manager(repo)
+    
+    # Notice we already got tm above, we just call tm.start here.
     try:
         tm.start(ue_id, bearer)
     except ValueError as e:
+        # In case there's another error like Bearer not configured
         raise HTTPException(status_code=400, detail=str(e))
     return TrafficStartResponse(
         status="traffic_started",
