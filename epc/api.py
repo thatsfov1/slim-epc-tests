@@ -207,7 +207,9 @@ def stop_traffic(
     tm = get_traffic_manager(repo)
     tm.stop(ue_id, bearer_id)
     bearer.active = False
-    repo.update_bearer(ue_id, bearer)
+    state.bearers[bearer_id] = bearer
+    state.stats.pop(bearer_id, None)
+    repo.save_ue(state)
     return TrafficStopResponse(status="traffic_stopped", ue_id=ue_id, bearer_id=bearer_id)
 
 
